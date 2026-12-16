@@ -2,6 +2,7 @@ package github
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -981,6 +982,60 @@ resource "github_repository" "test" {
 					Config: fmt.Sprintf(config, testRepoName),
 					Check: resource.ComposeTestCheckFunc(
 						resource.TestCheckResourceAttr("github_repository.private", "visibility", "private"),
+					),
+				},
+			},
+		})
+	})
+
+	t.Run("creates_repos_with_sha256_hash_algorithm", func(t *testing.T) {
+		t.Parallel()
+
+		randomID := acctest.RandStringFromCharSet(5, acctest.CharSetAlphaNum)
+		testRepoName := fmt.Sprintf("%shash-sha256-%s", testResourcePrefix, randomID)
+		config := `
+			resource "github_repository" "test" {
+				name           = "%s"
+				hash_algorithm = "%s"
+				auto_init      = true
+			}
+		`
+
+		resource.Test(t, resource.TestCase{
+			ProviderFactories: providerFactories,
+			Steps: []resource.TestStep{
+				{
+					Config: fmt.Sprintf(config, testRepoName, "sha256"),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("github_repository.test", "hash_algorithm", "sha256"),
+					),
+				},
+				{
+					Config:      fmt.Sprintf(config, testRepoName, "sha1"),
+					ExpectError: regexp.MustCompile(`hash_algorithm cannot be changed`),
+				},
+			},
+		})
+	})
+
+	t.Run("reads_default_hash_algorithm", func(t *testing.T) {
+		t.Parallel()
+
+		randomID := acctest.RandStringFromCharSet(5, acctest.CharSetAlphaNum)
+		testRepoName := fmt.Sprintf("%shash-default-%s", testResourcePrefix, randomID)
+		config := fmt.Sprintf(`
+			resource "github_repository" "test" {
+				name = "%s"
+			}
+		`, testRepoName)
+
+		resource.Test(t, resource.TestCase{
+			ProviderFactories: providerFactories,
+			Steps: []resource.TestStep{
+				{
+					Config: config,
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("github_repository.test", "hash_algorithm", "sha1"),
 					),
 				},
 			},

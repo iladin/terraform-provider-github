@@ -298,6 +298,14 @@ func resourceGithubRepository() *schema.Resource {
 				Optional:    true,
 				Description: "Set to 'true' to produce an initial commit in the repository.",
 			},
+			"hash_algorithm": {
+				Type:             schema.TypeString,
+				Optional:         true,
+				Computed:         true,
+				ConflictsWith:    []string{"template"},
+				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"sha1", "sha256"}, false)),
+				Description:      "The hash algorithm (object format) used to store the repository's Git objects. Can be 'sha1' or 'sha256'. Can only be set when the repository is created; it cannot be changed afterwards. SHA-256 repositories are in preview on GitHub.",
+			},
 			"default_branch": {
 				Type:        schema.TypeString,
 				Optional:    true,
@@ -501,9 +509,23 @@ func resourceGithubRepository() *schema.Resource {
 			customdiff.ForceNewIfChange("fork", valueChangedButNotEmpty),
 			customdiff.ForceNewIfChange("source_repo", valueChangedButNotEmpty),
 			customdiff.ForceNewIfChange("source_owner", valueChangedButNotEmpty),
+			diffHashAlgorithm,
 			diffETag,
 		),
 	}
+}
+
+// diffHashAlgorithm rejects changes to hash_algorithm on an existing repository. GitHub cannot convert a repository's
+// object format, and forcing a replacement would destroy the repository.
+func diffHashAlgorithm(_ context.Context, diff *schema.ResourceDiff, _ any) error {
+	if diff.Id() == "" || !diff.HasChange("hash_algorithm") {
+		return nil
+	}
+	oldVal, newVal := diff.GetChange("hash_algorithm")
+	if oldVal.(string) == "" || newVal.(string) == "" {
+		return nil
+	}
+	return fmt.Errorf("hash_algorithm cannot be changed from %q to %q after the repository has been created", oldVal, newVal)
 }
 
 // valueChangedButNotEmpty is a customdiff function that triggers recreation of the resource
@@ -710,6 +732,9 @@ func resourceGithubRepositoryCreate(ctx context.Context, d *schema.ResourceData,
 		if sourceOwner == "" || sourceRepo == "" {
 			return diag.Errorf("source_owner and source_repo must be provided when forking a repository")
 		}
+		if _, ok := d.GetOk("hash_algorithm"); ok {
+			return diag.Errorf("hash_algorithm cannot be set when forking a repository; a fork uses the hash algorithm of its source repository")
+		}
 
 		// Create the fork using the GitHub client library
 		opts := &github.RepositoryCreateForkOptions{
@@ -757,11 +782,15 @@ func resourceGithubRepositoryCreate(ctx context.Context, d *schema.ResourceData,
 		// Create without a repository template
 		var repo *github.Repository
 		var err error
+		org := ""
 		if meta.(*Owner).IsOrganization {
-			repo, _, err = client.Repositories.Create(ctx, owner, repoReq)
+			org = owner
+		}
+		if hashAlgorithm, ok := d.GetOk("hash_algorithm"); ok {
+			repo, err = createRepositoryWithHashAlgorithm(ctx, client, org, repoReq, hashAlgorithm.(string))
 		} else {
-			// Create repository within authenticated user's account
-			repo, _, err = client.Repositories.Create(ctx, "", repoReq)
+			// An empty org creates the repository within the authenticated user's account.
+			repo, _, err = client.Repositories.Create(ctx, org, repoReq)
 		}
 		if err != nil {
 			return diag.FromErr(err)
@@ -849,6 +878,15 @@ func resourceGithubRepositoryRead(ctx context.Context, d *schema.ResourceData, m
 	_ = d.Set("topics", flattenStringList(repo.Topics))
 	_ = d.Set("node_id", repo.GetNodeID())
 	_ = d.Set("repo_id", repo.GetID())
+
+	// The hash algorithm is immutable, so it is only looked up after creation, on import, or on upgrade.
+	if d.IsNewResource() || d.Get("hash_algorithm").(string) == "" {
+		hashAlgorithm, err := getRepositoryHashAlgorithm(ctx, client, owner, repoName)
+		if err != nil {
+			return diag.FromErr(err)
+		}
+		_ = d.Set("hash_algorithm", hashAlgorithm)
+	}
 
 	// TODO: Validate this behavior as I can see these fields being returned even when archived
 	// GitHub API doesn't respond following parameters when repository is archived

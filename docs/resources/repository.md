@@ -70,6 +70,7 @@ resource "github_repository" "forked_repo" {
 - `has_issues` (Boolean) Set to 'true' to enable the GitHub Issues features on the repository.
 - `has_projects` (Boolean) Set to 'true' to enable the GitHub Projects features on the repository. Per the GitHub [documentation](https://developer.github.com/v3/repos/#create) when in an organization that has disabled repository projects it will default to 'false' and will otherwise default to 'true'. If you specify 'true' when it has been disabled it will return an error.
 - `has_wiki` (Boolean) Set to 'true' to enable the GitHub Wiki features on the repository.
+- `hash_algorithm` (String) The hash algorithm (object format) used to store the repository's Git objects. Can be 'sha1' or 'sha256'. Can only be set when the repository is created; it cannot be changed afterwards. SHA-256 repositories are in preview on GitHub.
 - `homepage_url` (String) URL of a page describing the project.
 - `ignore_vulnerability_alerts_during_read` (Boolean, Deprecated) This is ignored as the provider now handles lack of permissions automatically. This field will be removed in a future version.
 - `is_template` (Boolean) Set to 'true' to tell GitHub that this is a template repository.
