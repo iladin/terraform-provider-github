@@ -1,0 +1,78 @@
+---
+page_title: "{{.Name}} ({{.Type}}) - {{.RenderedProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+This resource uses the [code scanning default setup REST API](https://docs.github.com/en/rest/code-scanning/code-scanning#get-a-code-scanning-default-setup-configuration).
+It is useful for organizations that must transition repositories between CodeQL default setup and advanced
+(workflow-based) setup. GitHub CodeQL default setup does not analyze pull requests originating from forks;
+setting `state` to `not-configured` disables default setup so that an advanced CodeQL GitHub Actions workflow
+can take over.
+
+~> **Required permissions:** the credentials configured for the provider need the `repo` scope (classic personal access tokens) or the "Administration" repository permission for fine-grained tokens (read for GET, write for PATCH). GitHub Apps need repository administration write permission.
+
+~> **Prerequisite:** GitHub Advanced Security / Code Security must be enabled on the repository, and the repository must not be archived. Otherwise the API responds with HTTP 403 and Terraform reports an actionable error.
+
+~> **Lifecycle:** destroying this resource only removes it from Terraform state. It does **not** disable code scanning default setup and does **not** change any other repository security setting.
+
+{{ if .HasExamples -}}
+## Example Usage
+
+{{- range .ExampleFiles }}
+
+{{ tffile . }}
+{{- end }}
+{{- end }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Transitioning to advanced (workflow-based) code scanning
+
+CodeQL default setup does not run analysis for pull requests opened from forks. Organizations that require CodeQL checks on fork-based pull requests can disable default setup and use an advanced setup with a repository-specific CodeQL GitHub Actions workflow.
+
+```terraform
+resource "github_code_scanning_default_setup" "application" {
+  repository = github_repository.application.name
+  state      = "not-configured"
+}
+```
+
+Configuring the advanced CodeQL workflow itself (for example a `.github/workflows/codeql.yml` file using `pull_request` triggers with minimum necessary token permissions) is a separate concern: commit it to the repository with `github_repository_file` or manage it in the source repository. This resource does not create, enable, or run any advanced scanning workflow, and disabling default setup does not by itself enable advanced scanning.
+
+Do not use `pull_request_target` to execute untrusted fork code; prefer secure `pull_request` workflows with the minimum necessary token permissions.
+
+## Drift detection
+
+`terraform plan` and `terraform refresh` read the current configuration from the GitHub API, so out-of-band changes made in the GitHub UI are detected and restored on the next apply. Note that `runner_type` and `runner_label` are not returned by the GET endpoint (write-only in the API), so out-of-band changes to those two attributes cannot be detected by Terraform.
+
+## Limitations
+
+- The repository must have GitHub Advanced Security / Code Security enabled; otherwise the API returns HTTP 403.
+- The repository must not be archived; otherwise the API returns HTTP 403.
+- If a code scanning validation run with a different configuration is already in progress, the API returns HTTP 409 and Terraform fails with an actionable error; wait for the run to finish and re-apply.
+- If the repository is not in a state that allows the change (for example an advanced setup workflow may already be in use), the API returns HTTP 422 and Terraform fails with an actionable error.
+- Configuration changes may be applied asynchronously by GitHub (HTTP 202 with a validation run). Terraform polls the GET endpoint for up to two minutes until the reported state matches the configuration.
+- GitHub Enterprise Cloud and GitHub Enterprise Server support for this API depends on the product and release version available in your environment.
+
+{{- if or .HasImport .HasImportIDConfig .HasImportIdentityConfig }}
+
+## Import
+{{- end }}
+{{- if .HasImportIDConfig }}
+
+In Terraform v1.5.0 and later, the [`import` block](https://developer.hashicorp.com/terraform/language/import) can be used with the `id` attribute, for example:
+
+{{tffile .ImportIDConfigFile }}
+{{- end }}
+{{- if .HasImport }}
+
+This resource can be imported using the name of the GitHub repository. The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
+{{codefile "shell" .ImportFile }}
+{{- end }}

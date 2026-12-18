@@ -1,0 +1,1 @@
+terraform import github_code_scanning_default_setup.example my-repository
